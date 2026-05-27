@@ -91,16 +91,6 @@ const themePersistConfig = {
 };
 const persistedThemeReducer = persistReducer(themePersistConfig, themeReducer);
 
-const channelConnectionsPersistConfig = {
-  key: 'channelConnections',
-  storage,
-  whitelist: ['schemaVersion', 'migrationCompleted', 'defaultMessagingChannel', 'connections'],
-};
-const persistedChannelConnectionsReducer = persistReducer(
-  channelConnectionsPersistConfig,
-  channelConnectionsReducer
-);
-
 // Persist only the account list (not the live message stream / logs which
 // are re-ingested every time we open an account).
 //
@@ -133,22 +123,6 @@ const persistedNotificationReducer = persistReducer(notificationPersistConfig, n
 const threadPersistConfig = { key: 'thread', storage, whitelist: ['selectedThreadId'] };
 const persistedThreadReducer = persistReducer(threadPersistConfig, threadReducer);
 
-// Persist only previously persisted mascot appearance fields plus the custom
-// GIF override added by this feature; leave existing non-persisted mascot
-// fields as runtime state to avoid changing refresh behavior.
-const mascotPersistConfig = {
-  key: 'mascot',
-  storage,
-  whitelist: ['color', 'voiceId', 'customMascotGifUrl'],
-};
-const persistedMascotReducer = persistReducer(mascotPersistConfig, mascotReducer);
-
-// Persona Pack v1 (issue #2345): persist the cosmetic display name + description
-// per user, mirroring how mascot appearance is stored. SOUL.md lives on disk and
-// is round-tripped over RPC, so it is intentionally not in this slice.
-const personaPersistConfig = { key: 'persona', storage, whitelist: ['displayName', 'description'] };
-const persistedPersonaReducer = persistReducer(personaPersistConfig, personaReducer);
-
 export const store = configureStore({
   reducer: {
     socket: socketReducer,
@@ -157,14 +131,14 @@ export const store = configureStore({
     chatRuntime: chatRuntimeReducer,
     companion: companionReducer,
     agentProfiles: agentProfileReducer,
-    channelConnections: persistedChannelConnectionsReducer,
+    channelConnections: channelConnectionsReducer,
     accounts: persistedAccountsReducer,
     notifications: persistedNotificationReducer,
     providerSurfaces: providerSurfacesReducer,
     coreMode: persistedCoreModeReducer,
     locale: persistedLocaleReducer,
-    mascot: persistedMascotReducer,
-    persona: persistedPersonaReducer,
+    mascot: mascotReducer,
+    persona: personaReducer,
     theme: persistedThemeReducer,
   },
   middleware: getDefaultMiddleware => {
