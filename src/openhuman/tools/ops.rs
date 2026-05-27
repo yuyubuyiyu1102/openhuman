@@ -122,6 +122,10 @@ pub fn all_tools_with_runtime(
         Box::new(EditFileTool::new(security.clone())),
         Box::new(ApplyPatchTool::new(security.clone())),
         Box::new(CsvExportTool::new(security.clone())),
+        // Data-analysis tools — CSV/Excel import and SQL querying over
+        // imported tables (issue #office-ai).
+        Box::new(ImportFileTool::new()),
+        Box::new(AnalyzeDatasetTool::new()),
         // Sub-agent dispatch — lets the parent agent delegate focused
         // sub-tasks (research, code execution, API specialists, …) by
         // calling `spawn_subagent { agent_id, prompt, … }`. The runner
