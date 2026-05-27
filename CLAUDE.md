@@ -300,6 +300,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full new-contributor walkthroug
 
 ## Coding philosophy
 
+- **抄袭优先（Copy first）**: 能复用就不改，能改就不新建，能抄开源就不自己写。优先从现有代码库（OpenHuman 自身、成熟开源库）中找可复用的模块和模式。少写一行，少一个 bug。**前提**：抄的东西必须适配当前场景——如果抄了发现架构不兼容、接口对不上、或者需要改大半才能用，说明抄错了目标，停下来重新评估。
 - **Unix-style modules**: small, sharp-responsibility units composed through clear boundaries.
 - **Tests before the next layer**: ship unit tests for new/changed behavior before stacking features. Untested code is incomplete.
 - **Docs with code**: new/changed behavior ships with matching rustdoc / code comments; update `AGENTS.md` or architecture docs when rules or user-visible behavior change.
