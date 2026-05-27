@@ -237,6 +237,8 @@ fn build_registered_controllers() -> Vec<RegisteredController> {
     controllers.extend(crate::openhuman::threads::all_threads_registered_controllers());
     // Per-thread todo list (agent task board CRUD over RPC)
     controllers.extend(crate::openhuman::todos::all_todos_registered_controllers());
+    // In-memory DuckDB document store — CSV / Excel import, SQL query, introspection
+    controllers.extend(crate::openhuman::documents::all_documents_registered_controllers());
     // Embedded webview native notifications
     controllers.extend(
         crate::openhuman::webview_notifications::all_webview_notifications_registered_controllers(),
@@ -348,6 +350,8 @@ fn build_declared_controller_schemas() -> Vec<ControllerSchema> {
     schemas.extend(crate::openhuman::threads::all_threads_controller_schemas());
     // Per-thread todo list (agent task board CRUD over RPC)
     schemas.extend(crate::openhuman::todos::all_todos_controller_schemas());
+    // In-memory DuckDB document store — CSV / Excel import, SQL query, introspection
+    schemas.extend(crate::openhuman::documents::all_documents_controller_schemas());
     // Embedded webview native notifications
     schemas.extend(
         crate::openhuman::webview_notifications::all_webview_notifications_controller_schemas(),
@@ -410,6 +414,9 @@ pub fn namespace_description(namespace: &str) -> Option<&'static str> {
         ),
         "decrypt" => Some("Decrypt secure values managed by secret storage."),
         "doctor" => Some("Run diagnostics for workspace and runtime health."),
+        "documents" => Some(
+            "In-memory DuckDB store for CSV and Excel (.xlsx) files — import, SQL query, and column introspection.",
+        ),
         "encrypt" => Some("Encrypt secure values managed by secret storage."),
         "health" => Some("Process and component health snapshots."),
         "inference" => Some("Connect to configured text, vision, and embedding inference runtimes."),
