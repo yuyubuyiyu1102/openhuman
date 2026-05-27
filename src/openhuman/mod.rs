@@ -37,6 +37,7 @@ pub mod desktop_companion;
 pub mod dev_paths;
 pub mod devices;
 pub mod doctor;
+pub mod documents;
 pub mod embeddings;
 pub mod encryption;
 pub mod health;
