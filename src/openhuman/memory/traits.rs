@@ -42,6 +42,8 @@ pub enum MemoryCategory {
     Daily,
     /// Contextual information derived from and relevant to active conversations.
     Conversation,
+    /// Office document-related memory.
+    Office,
     /// A user-defined or system-defined custom category.
     Custom(String),
 }
@@ -52,6 +54,7 @@ impl std::fmt::Display for MemoryCategory {
             Self::Core => write!(f, "core"),
             Self::Daily => write!(f, "daily"),
             Self::Conversation => write!(f, "conversation"),
+            Self::Office => write!(f, "office"),
             Self::Custom(name) => write!(f, "{name}"),
         }
     }
@@ -198,6 +201,7 @@ mod tests {
         assert_eq!(MemoryCategory::Core.to_string(), "core");
         assert_eq!(MemoryCategory::Daily.to_string(), "daily");
         assert_eq!(MemoryCategory::Conversation.to_string(), "conversation");
+        assert_eq!(MemoryCategory::Office.to_string(), "office");
         assert_eq!(
             MemoryCategory::Custom("project_notes".into()).to_string(),
             "project_notes"
