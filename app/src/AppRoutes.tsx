@@ -1,21 +1,13 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Route, Routes } from 'react-router-dom';
 
 import AppRoutesIOS from './AppRoutesIOS';
 import DefaultRedirect from './components/DefaultRedirect';
 import ProtectedRoute from './components/ProtectedRoute';
 import PublicRoute from './components/PublicRoute';
-import HumanPage from './features/human/HumanPage';
 import { getIsMobile } from './lib/platform';
 import Accounts from './pages/Accounts';
-import Channels from './pages/Channels';
-import Home from './pages/Home';
-import Intelligence from './pages/Intelligence';
-import Invites from './pages/Invites';
-import Notifications from './pages/Notifications';
 import Onboarding from './pages/onboarding/Onboarding';
-import Rewards from './pages/Rewards';
 import Settings from './pages/Settings';
-import Skills from './pages/Skills';
 import Welcome from './pages/Welcome';
 
 const AppRoutes = () => {
@@ -47,45 +39,7 @@ const AppRoutes = () => {
         }
       />
 
-      {/* Protected routes */}
-      <Route
-        path="/home"
-        element={
-          <ProtectedRoute requireAuth={true}>
-            <Home />
-          </ProtectedRoute>
-        }
-      />
-
-      <Route
-        path="/human"
-        element={
-          <ProtectedRoute requireAuth={true}>
-            <HumanPage />
-          </ProtectedRoute>
-        }
-      />
-
-      <Route
-        path="/intelligence"
-        element={
-          <ProtectedRoute requireAuth={true}>
-            <Intelligence />
-          </ProtectedRoute>
-        }
-      />
-
-      <Route
-        path="/skills"
-        element={
-          <ProtectedRoute requireAuth={true}>
-            <Skills />
-          </ProtectedRoute>
-        }
-      />
-
-      {/* Unified chat = agent + connected web apps. Replaces the old
-          /conversations and /accounts routes. */}
+      {/* Unified chat = agent + connected web apps */}
       <Route
         path="/chat"
         element={
@@ -94,44 +48,6 @@ const AppRoutes = () => {
           </ProtectedRoute>
         }
       />
-
-      <Route
-        path="/channels"
-        element={
-          <ProtectedRoute requireAuth={true}>
-            <Channels />
-          </ProtectedRoute>
-        }
-      />
-
-      <Route
-        path="/invites"
-        element={
-          <ProtectedRoute requireAuth={true}>
-            <Invites />
-          </ProtectedRoute>
-        }
-      />
-
-      <Route
-        path="/notifications"
-        element={
-          <ProtectedRoute requireAuth={true}>
-            <Notifications />
-          </ProtectedRoute>
-        }
-      />
-
-      <Route
-        path="/rewards"
-        element={
-          <ProtectedRoute requireAuth={true}>
-            <Rewards />
-          </ProtectedRoute>
-        }
-      />
-
-      <Route path="/webhooks" element={<Navigate to="/settings/webhooks-triggers" replace />} />
 
       <Route
         path="/settings/*"
