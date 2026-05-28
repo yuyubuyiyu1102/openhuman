@@ -7,6 +7,9 @@ $env:LIB = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\To
 
 $env:_CL_ = "/utf-8 /wd4819"
 
+# File-based keyring for dev (avoids Windows Credential Manager)
+$env:OPENHUMAN_KEYRING_BACKEND = "file"
+
 # CEF DLLs needed at runtime
 $env:PATH = "C:\Users\Administrator\AppData\Local\tauri-cef\146.0.9\cef_windows_x86_64;$env:PATH"
 $env:PATH = "e:\openhuman\app;$env:PATH"
