@@ -47,7 +47,6 @@ import {
 import { persistor, store } from './store';
 import { useAppSelector } from './store/hooks';
 import { isAccountsFullscreen } from './utils/accountsFullscreen';
-import { DEV_FORCE_ONBOARDING } from './utils/config';
 
 // Attach the `webview:event` listener at app boot so background recipe
 // events (Google Meet captions → transcript flush, WhatsApp ingest, …)
@@ -156,12 +155,10 @@ function AppShellDesktop() {
   // full viewport so the embedded webview goes edge-to-edge.
   const fullscreen = isAccountsFullscreen(location.pathname, activeAccountId);
   const onOnboardingRoute = location.pathname.startsWith('/onboarding');
-  const onboardingPending =
-    !!snapshot.sessionToken && (DEV_FORCE_ONBOARDING || !snapshot.onboardingCompleted);
+  const onboardingPending = false;
 
-  // Onboarding gate: while `onboarding_completed=false`, force any non-
-  // onboarding route back to `/onboarding`. Once completed, bounce the
-  // user off `/onboarding` so they don't get stuck on the stepper.
+  // Onboarding gate: onboarding is skipped entirely. If the user somehow lands
+  // on `/onboarding`, bounce them to `/chat`.
   useEffect(() => {
     if (isBootstrapping || !snapshot.sessionToken) return;
     if (onboardingPending && !onOnboardingRoute) {
@@ -171,9 +168,9 @@ function AppShellDesktop() {
       navigate('/onboarding', { replace: true });
     } else if (!onboardingPending && onOnboardingRoute) {
       console.debug(
-        `[onboarding-gate] redirecting ${location.pathname} -> /home (onboarding complete)`
+        `[onboarding-gate] redirecting ${location.pathname} -> /chat (onboarding skipped)`
       );
-      navigate('/home', { replace: true });
+      navigate('/chat', { replace: true });
     }
   }, [
     isBootstrapping,
