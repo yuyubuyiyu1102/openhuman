@@ -1,12 +1,14 @@
 import { Navigate } from 'react-router-dom';
 
 import { useCoreState } from '../providers/CoreStateProvider';
+import { DEV_FORCE_ONBOARDING } from '../utils/config';
 import RouteLoadingScreen from './RouteLoadingScreen';
 
 /**
- * Default redirect based on auth status.
+ * Default redirect based on auth + onboarding status.
  * - Not logged in → / (Welcome page)
- * - Logged in → /chat (onboarding is skipped)
+ * - Logged in, onboarding not completed → /onboarding
+ * - Logged in, onboarding completed → /chat
  */
 const DefaultRedirect = () => {
   const { isBootstrapping, snapshot } = useCoreState();
@@ -35,6 +37,10 @@ const DefaultRedirect = () => {
       '[default-redirect] waiting for currentUser — sessionToken set but snapshot not yet refreshed'
     );
     return <RouteLoadingScreen />;
+  }
+
+  if (DEV_FORCE_ONBOARDING || !snapshot.onboardingCompleted) {
+    return <Navigate to="/onboarding" replace />;
   }
 
   return <Navigate to="/chat" replace />;
