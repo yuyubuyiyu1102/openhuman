@@ -2,7 +2,7 @@
 //! the RPC handler layer.
 //!
 //! Each public method delegates to the underlying `DocumentStore`, wrapping
-//! synchronous DuckDB calls in `spawn_blocking` where appropriate.
+//! synchronous SQLite calls in `spawn_blocking` where appropriate.
 
 use parking_lot::Mutex as SyncMutex;
 use serde_json::Value;

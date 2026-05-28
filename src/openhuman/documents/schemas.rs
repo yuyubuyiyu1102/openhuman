@@ -2,7 +2,7 @@
 //!
 //! | Method | Description |
 //! |---|---|
-//! | `documents.import_file` | Import CSV / Excel into a DuckDB table |
+//! | `documents.import_file` | Import CSV / Excel into a SQLite table |
 //! | `documents.query_table` | Run arbitrary SQL |
 //! | `documents.describe_table` | Introspect table columns |
 //! | `documents.list_tables` | List all imported tables |

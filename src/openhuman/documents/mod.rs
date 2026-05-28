@@ -1,4 +1,4 @@
-//! Documents domain — DuckDB-backed CSV and Excel import, ad-hoc SQL querying,
+//! Documents domain — SQLite-backed CSV and Excel import, ad-hoc SQL querying,
 //! and table introspection. Provides an in-memory analytical store for data
 //! files dropped in by the user.
 //!

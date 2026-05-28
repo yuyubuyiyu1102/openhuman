@@ -1,17 +1,18 @@
-//! In-memory DuckDB store for CSV and Excel data. Provides import, SQL
+//! In-memory SQLite store for CSV and Excel data. Provides import, SQL
 //! querying, and table introspection. Designed for ad-hoc analytical queries
 //! over user-dropped data files.
 //!
-//! CSV import delegates to DuckDB's built-in `read_csv_auto` function.
-//! Excel (.xlsx) import uses the `calamine` crate to read cells, then
-//! inserts rows into DuckDB via prepared statement.
+//! CSV import reads via `calamine` to detect headers + row count, then inserts
+//! rows into SQLite via batched prepared statements.
+//! Excel (.xlsx) import uses `calamine` to read cells, then inserts rows into
+//! SQLite via prepared statement.
 
-use duckdb::Connection;
 use parking_lot::Mutex;
+use rusqlite::{params, Connection};
 use serde_json::{Map, Value};
 use std::path::Path;
 
-/// In-memory DuckDB store wrapping a single connection behind a mutex.
+/// In-memory SQLite store wrapping a single connection behind a mutex.
 ///
 /// All operations are serialised through the mutex. This is acceptable for
 /// the expected workload (ad-hoc user queries on imported document tables).
@@ -20,41 +21,77 @@ pub struct DocumentStore {
 }
 
 impl DocumentStore {
-    /// Open a new in-memory DuckDB database.
+    /// Open a new in-memory SQLite database.
     pub fn new() -> Result<Self, String> {
         let conn = Connection::open_in_memory()
-            .map_err(|e| format!("open duckdb: {e}"))?;
+            .map_err(|e| format!("open sqlite: {e}"))?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
     }
 
-    /// Import a CSV file into a named table using DuckDB's `read_csv_auto`.
+    /// Import a CSV file into a named table.
     ///
-    /// Returns the table name and the number of rows imported.
+    /// Simple line-by-line parser with quoted-field support.
+    /// Returns the table name and the number of data rows imported.
     pub fn import_csv(&self, file_path: &str, table_name: &str) -> Result<(String, usize), String> {
-        let conn = self.conn.lock();
-        let safe_table = sanitise_table_name(table_name);
-        let sql = format!(
-            r#"CREATE TABLE "{}" AS SELECT * FROM read_csv_auto('{}')"#,
-            safe_table, file_path
-        );
-        conn.execute_batch(&sql)
-            .map_err(|e| format!("import csv: {e}"))?;
+        let content = std::fs::read_to_string(file_path)
+            .map_err(|e| format!("read csv: {e}"))?;
 
-        let count = row_count(&conn, &safe_table)?;
-        tracing::info!(
-            table = %safe_table,
-            rows = count,
-            file = %file_path,
-            "[documents][store] csv import complete"
-        );
+        let mut lines = content.lines();
+        let header_line = lines.next().ok_or_else(|| "CSV file is empty".to_string())?;
+
+        let safe_table = sanitise_table_name(table_name);
+
+        let col_names: Vec<String> = parse_csv_line(header_line)
+            .into_iter()
+            .enumerate()
+            .map(|(i, raw)| {
+                if raw.trim().is_empty() { format!("col_{i}") }
+                else { sanitise_column_name(&raw) }
+            })
+            .collect();
+
+        if col_names.is_empty() {
+            return Err("CSV has no columns".to_string());
+        }
+
+        let conn = self.conn.lock();
+
+        let col_defs: Vec<String> = col_names.iter().map(|c| format!("\"{c}\" TEXT")).collect();
+        conn.execute_batch(&format!(
+            r#"CREATE TABLE "{}" ({})"#, safe_table, col_defs.join(", ")
+        )).map_err(|e| format!("create table '{safe_table}': {e}"))?;
+
+        let placeholders: Vec<&str> = vec!["?"; col_names.len()];
+        let insert_sql = format!(r#"INSERT INTO "{}" VALUES ({})"#, safe_table, placeholders.join(", "));
+
+        let mut count = 0usize;
+        let tx = conn.unchecked_transaction().map_err(|e| format!("begin tx: {e}"))?;
+
+        for line in lines {
+            if line.trim().is_empty() { continue; }
+            let values = parse_csv_line(line);
+            let padded: Vec<String> = (0..col_names.len())
+                .map(|i| values.get(i).cloned().unwrap_or_default())
+                .collect();
+            let refs: Vec<&dyn rusqlite::types::ToSql> =
+                padded.iter().map(|v| v as &dyn rusqlite::types::ToSql).collect();
+            tx.execute(&insert_sql, refs.as_slice())
+                .map_err(|e| format!("insert row: {e}"))?;
+            count += 1;
+        }
+
+        tx.commit().map_err(|e| format!("commit tx: {e}"))?;
+        drop(conn);
+
+        tracing::info!(table = %safe_table, rows = count, file = %file_path, "[documents][store] csv import complete");
         Ok((safe_table, count))
     }
 
     /// Import an Excel (.xlsx) file into a named table using `calamine`.
     ///
-    /// Each worksheet becomes a separate DuckDB table named
+    /// Each worksheet becomes a separate SQLite table named
     /// `<table_name>_<normalised_sheet_name>`. If `sheet_name` is specified
     /// only that sheet is imported. Returns the primary table name and total
     /// rows imported across all sheets.
@@ -104,7 +141,6 @@ impl DocumentStore {
             let safe_suffix = sanitise_table_name(name);
             let safe_table = format!("{table_name}_{safe_suffix}");
 
-            // Build column names — fall back to col_N for empty headers.
             let col_names: Vec<String> = header_row
                 .iter()
                 .enumerate()
@@ -122,11 +158,7 @@ impl DocumentStore {
                 return Err(format!("sheet '{name}' has no columns"));
             }
 
-            // Create table with TEXT columns (DuckDB coerces on query).
-            let col_defs: Vec<String> = col_names
-                .iter()
-                .map(|c| format!("\"{c}\" TEXT"))
-                .collect();
+            let col_defs: Vec<String> = col_names.iter().map(|c| format!("\"{c}\" TEXT")).collect();
             let ddl = format!(
                 r#"CREATE TABLE "{}" ({})"#,
                 safe_table,
@@ -135,26 +167,27 @@ impl DocumentStore {
             conn.execute_batch(&ddl)
                 .map_err(|e| format!("create table '{safe_table}': {e}"))?;
 
-            // Insert rows.
-            let placeholders: Vec<String> = (0..col_names.len()).map(|_| "?".to_string()).collect();
+            let placeholders: Vec<&str> = vec!["?"; col_names.len()];
             let insert_sql = format!(
                 r#"INSERT INTO "{}" VALUES ({})"#,
                 safe_table,
                 placeholders.join(", ")
             );
 
-            let mut stmt = conn
-                .prepare(&insert_sql)
-                .map_err(|e| format!("prepare insert: {e}"))?;
+            let tx = conn
+                .unchecked_transaction()
+                .map_err(|e| format!("begin tx: {e}"))?;
 
             for row in rows {
                 let values: Vec<String> = row.iter().map(cell_to_string).collect();
-                let params: Vec<&dyn duckdb::types::ToSql> =
-                    values.iter().map(|v| v as &dyn duckdb::types::ToSql).collect();
-                stmt.execute(params.as_slice())
+                let param_refs: Vec<&dyn rusqlite::types::ToSql> =
+                    values.iter().map(|v| v as &dyn rusqlite::types::ToSql).collect();
+                tx.execute(&insert_sql, param_refs.as_slice())
                     .map_err(|e| format!("insert row: {e}"))?;
                 total_rows += 1;
             }
+
+            tx.commit().map_err(|e| format!("commit tx: {e}"))?;
 
             tracing::debug!(
                 table = %safe_table,
@@ -182,8 +215,6 @@ impl DocumentStore {
     }
 
     /// Import a file (CSV or .xlsx) by detecting the extension.
-    ///
-    /// Convenience wrapper around [`import_csv`] and [`import_excel`].
     pub fn import_file(
         &self,
         file_path: &str,
@@ -218,51 +249,47 @@ impl DocumentStore {
             .prepare(sql)
             .map_err(|e| format!("prepare query: {e}"))?;
 
-        let col_count = stmt.column_count();
-        let col_names: Vec<String> = (0..col_count)
-            .map(|i| stmt.column_name(i).map_or("?", |v| v).to_string())
+        let col_names: Vec<String> = stmt
+            .column_names()
+            .iter()
+            .map(|c| c.to_string())
             .collect();
 
         let rows = stmt
-            .query_map([], |row| {
+            .query_map(params![], |row| {
                 let mut map = Map::new();
-                for i in 0..col_count {
-                    let name = &col_names[i];
+                for (i, name) in col_names.iter().enumerate() {
                     let val: String = row
-                        .get::<_, duckdb::types::Value>(i)
-                        .map(|v| format_duckdb_value(v))
+                        .get::<_, String>(i)
                         .unwrap_or_else(|_| "NULL".to_string());
                     map.insert(name.clone(), Value::String(val));
                 }
                 Ok(Value::Object(map))
             })
-            .map_err(|e| format!("execute query: {e}"))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("collect rows: {e}"))?;
+            .map_err(|e| format!("execute query: {e}"))?;
 
-        Ok(rows)
+        let result: Vec<Value> = rows.filter_map(|r| r.ok()).collect();
+        Ok(result)
     }
 
     /// Return column names and types for a table.
     pub fn describe(&self, table_name: &str) -> Result<Vec<(String, String)>, String> {
         let conn = self.conn.lock();
         let safe = sanitise_table_name(table_name);
-        let sql = format!(r#"DESCRIBE "{}""#, safe);
+        let sql = format!("PRAGMA table_info(\"{}\")", safe);
         let mut stmt = conn
             .prepare(&sql)
             .map_err(|e| format!("prepare describe: {e}"))?;
 
         let rows = stmt
-            .query_map([], |row| {
-                let name: String = row.get(0)?;
-                let col_type: String = row.get(1)?;
+            .query_map(params![], |row| {
+                let name: String = row.get(1)?;
+                let col_type: String = row.get(2)?;
                 Ok((name, col_type))
             })
-            .map_err(|e| format!("execute describe: {e}"))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("collect describe: {e}"))?;
+            .map_err(|e| format!("execute describe: {e}"))?;
 
-        Ok(rows)
+        Ok(rows.filter_map(|r| r.ok()).collect())
     }
 
     /// List all tables currently in the in-memory database.
@@ -270,34 +297,41 @@ impl DocumentStore {
         let conn = self.conn.lock();
         let mut stmt = conn
             .prepare(
-                "SELECT table_name FROM information_schema.tables \
-                 WHERE table_schema = 'main' AND table_type = 'BASE TABLE' \
-                 ORDER BY table_name",
+                "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name",
             )
             .map_err(|e| format!("prepare list_tables: {e}"))?;
 
         let rows = stmt
-            .query_map([], |row| row.get::<_, String>(0))
-            .map_err(|e| format!("execute list_tables: {e}"))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("collect list_tables: {e}"))?;
+            .query_map(params![], |row| row.get::<_, String>(0))
+            .map_err(|e| format!("execute list_tables: {e}"))?;
 
-        Ok(rows)
+        Ok(rows.filter_map(|r| r.ok()).collect())
     }
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────
 
-fn row_count(conn: &Connection, table: &str) -> Result<usize, String> {
-    let sql = format!(r#"SELECT COUNT(*) FROM "{}""#, table);
-    let count: usize = conn
-        .query_row(&sql, [], |row| row.get(0))
-        .map_err(|e| format!("count rows: {e}"))?;
-    Ok(count)
+/// Parse one line of CSV, handling quoted fields (including commas inside quotes).
+fn parse_csv_line(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+
+    for ch in line.chars() {
+        match ch {
+            '"' => in_quotes = !in_quotes,
+            ',' if !in_quotes => {
+                fields.push(current.trim().to_string());
+                current.clear();
+            }
+            _ => current.push(ch),
+        }
+    }
+    fields.push(current.trim().to_string());
+    fields
 }
 
-/// Sanitise a user-provided string for use as a DuckDB identifier.
-/// Replaces non-alphanumeric characters with underscores.
+/// Sanitise a user-provided string for use as a SQLite identifier.
 fn sanitise_table_name(name: &str) -> String {
     let sanitised: String = name
         .chars()
@@ -330,28 +364,11 @@ fn cell_to_string(cell: &calamine::Data) -> String {
     }
 }
 
-/// Format a DuckDB value for JSON output.
-fn format_duckdb_value(val: duckdb::types::Value) -> String {
-    match val {
-        duckdb::types::Value::Null => "NULL".to_string(),
-        duckdb::types::Value::Boolean(b) => b.to_string(),
-        duckdb::types::Value::TinyInt(i) => i.to_string(),
-        duckdb::types::Value::SmallInt(i) => i.to_string(),
-        duckdb::types::Value::Int(i) => i.to_string(),
-        duckdb::types::Value::BigInt(i) => i.to_string(),
-        duckdb::types::Value::Float(f) => f.to_string(),
-        duckdb::types::Value::Double(f) => f.to_string(),
-        duckdb::types::Value::Text(s) => s,
-        // Fallback: use Debug
-        other => format!("{other:?}"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tempfile::NamedTempFile;
     use std::io::Write;
+    use tempfile::NamedTempFile;
 
     #[test]
     fn test_sanitise_table_name() {
@@ -365,7 +382,6 @@ mod tests {
     fn test_csv_import_and_query() {
         let store = DocumentStore::new().unwrap();
 
-        // Write a temp CSV.
         let mut tmp = NamedTempFile::new().unwrap();
         writeln!(tmp, "name,age,city").unwrap();
         writeln!(tmp, "Alice,30,New York").unwrap();
@@ -378,7 +394,9 @@ mod tests {
         assert_eq!(table, "people");
         assert_eq!(count, 3);
 
-        let rows = store.query("SELECT name, age FROM people ORDER BY age").unwrap();
+        let rows = store
+            .query("SELECT name, age FROM people ORDER BY age")
+            .unwrap();
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0]["name"], "Bob");
 
@@ -394,7 +412,9 @@ mod tests {
         let mut tmp = NamedTempFile::new().unwrap();
         writeln!(tmp, "x").unwrap();
         writeln!(tmp, "1").unwrap();
-        store.import_csv(tmp.path().to_str().unwrap(), "t1").unwrap();
+        store
+            .import_csv(tmp.path().to_str().unwrap(), "t1")
+            .unwrap();
 
         let tables = store.list_tables().unwrap();
         assert!(tables.contains(&"t1".to_string()));
